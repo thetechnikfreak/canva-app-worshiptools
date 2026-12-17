@@ -1,4 +1,5 @@
 import React, { useMemo } from "react";
+import { useIntl } from "react-intl";
 import {
   Accordion,
   AccordionItem,
@@ -17,7 +18,8 @@ import {
   TextInput,
 } from "@canva/app-ui-kit";
 import type { ServiceItem, StreamItem } from "./api";
-import { t, type Locale } from "./i18n";
+import type { Locale } from "./i18n";
+import { MESSAGES } from "./messages";
 import {
   buildFieldOptions,
   evaluateShowWhen,
@@ -69,6 +71,7 @@ export function DynamicAppView({
   onChangeField,
   onTriggerAction,
 }: DynamicAppViewProps): React.JSX.Element {
+  const intl = useIntl();
   const { topFields, sections } = useMemo(() => {
     const top: GatewayField[] = [];
     const grouped = new Map<string, GatewayField[]>();
@@ -119,9 +122,9 @@ export function DynamicAppView({
     const description =
       rawDesc ||
       (autoFilledFields[field.id]
-        ? t(locale, "titlePrefilled")
+        ? intl.formatMessage(MESSAGES.titlePrefilled)
         : autoMatchedFields[field.id]
-          ? t(locale, "autoMatched")
+          ? intl.formatMessage(MESSAGES.autoMatched)
           : undefined);
     const currentValue = values[field.id];
 

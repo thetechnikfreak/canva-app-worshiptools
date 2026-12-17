@@ -63,13 +63,13 @@ module.exports = {
       __PRIVACY_URL__: JSON.stringify(
         readConfig(
           "CANVA_PRIVACY_URL",
-          "https://github.com/thetechnikfreak/worshiptools-api#privacy",
+          "https://github.com/thetechnikfreak/worshiptools-api/blob/main/PRIVACY.md",
         ),
       ),
       __TERMS_URL__: JSON.stringify(
         readConfig(
           "CANVA_TERMS_URL",
-          "https://github.com/thetechnikfreak/worshiptools-api#terms",
+          "https://github.com/thetechnikfreak/worshiptools-api/blob/main/TERMS.md",
         ),
       ),
       __SETUP_GUIDE_URL__: JSON.stringify(

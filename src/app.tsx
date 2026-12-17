@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useIntl } from "react-intl";
 import {
   Accordion,
   AccordionItem,
@@ -40,7 +41,8 @@ import {
   type StreamItem,
 } from "./api";
 import { DynamicAppView } from "./DynamicAppView";
-import { detectLocale, t } from "./i18n";
+import { resolveLocale } from "./i18n";
+import { MESSAGES } from "./messages";
 import {
   buildDemoMediaUploaderSchema,
   computeInitialFieldValues,
@@ -97,8 +99,13 @@ type StatusBanner = {
 type ViewMode = "publish" | "connect" | "settings";
 type DemoPreset = "service" | "media";
 
+// Non-translatable brand and example literals excluded from messages_en.json
+const APP_BRAND_NAME = "WorshipTools Publisher";
+const GATEWAY_URL_PLACEHOLDER = "https://your-gateway.example/webhook";
+
 export function App(): React.JSX.Element {
-  const locale = useMemo(() => detectLocale(), []);
+  const intl = useIntl();
+  const locale = useMemo(() => resolveLocale(intl.locale), [intl.locale]);
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [draftBackendUrl, setDraftBackendUrl] = useState(settings.backendBaseUrl);
   const [draftTeamCode, setDraftTeamCode] = useState(settings.teamCode);
@@ -289,8 +296,8 @@ export function App(): React.JSX.Element {
         setUiSchema(null);
         setStatus({
           tone: "info",
-          title: t(locale, "connectTitle"),
-          lines: [t(locale, "connectionError", { err: ctx.message })],
+          title: intl.formatMessage(MESSAGES.connectTitle),
+          lines: [intl.formatMessage(MESSAGES.connectionError, { err: ctx.message })],
         });
         setView("connect");
         setLoading(false);
@@ -325,7 +332,7 @@ export function App(): React.JSX.Element {
 
       setLoading(false);
     },
-    [applyDetectedTitle, applyDynamicSchema, designTitle, locale, syncAutoMatches],
+    [applyDetectedTitle, applyDynamicSchema, designTitle, intl, syncAutoMatches],
   );
 
   useEffect(() => {
@@ -428,7 +435,7 @@ export function App(): React.JSX.Element {
             : [res.error || res.message || "Unknown error"];
         return {
           tone: res.tone || "critical",
-          title: res.title || t(locale, "errorTitle"),
+          title: res.title || intl.formatMessage(MESSAGES.errorTitle),
           lines: errorLines,
           openUrl: res.openUrl,
           openUrlLabel: res.openUrlLabel,
@@ -448,11 +455,13 @@ export function App(): React.JSX.Element {
       const uploaded = Array.isArray(res.uploaded) ? res.uploaded : [];
       if (uploaded.length > 0 && (!res.lines || res.lines.length === 0)) {
         const overwritten = uploaded.filter((u) => u.overwritten).length;
-        const baseMsg = t(locale, "uploadedFiles", { count: uploaded.length });
         lines.push(
           overwritten > 0
-            ? `${baseMsg} ${t(locale, "overwrittenCount", { count: overwritten })}`
-            : baseMsg,
+            ? intl.formatMessage(MESSAGES.uploadedFilesOverwritten, {
+                count: uploaded.length,
+                overwritten,
+              })
+            : intl.formatMessage(MESSAGES.uploadedFiles, { count: uploaded.length }),
         );
       }
 
@@ -476,12 +485,12 @@ export function App(): React.JSX.Element {
           parts.push(`Songs BG ${c.songs_background_updated}`);
         }
         lines.push(
-          t(locale, "cuelistUpdated", {
+          intl.formatMessage(MESSAGES.cuelistUpdated, {
             summary: parts.length ? parts.join(" · ") : c.service_name || c.service_id || "",
           }),
         );
       } else if (res.cuelist && res.cuelist.matched === false && (!res.lines || res.lines.length === 0)) {
-        lines.push(t(locale, "cuelistNoMatch"));
+        lines.push(intl.formatMessage(MESSAGES.cuelistNoMatch));
       }
 
       if (res.cuelist_error && !lines.includes(res.cuelist_error)) {
@@ -489,16 +498,18 @@ export function App(): React.JSX.Element {
       }
 
       if (res.default_background?.updated && (!res.lines || res.lines.length === 0)) {
-        lines.push(t(locale, "defaultBgUpdated"));
+        lines.push(intl.formatMessage(MESSAGES.defaultBgUpdated));
       }
       if (res.default_background_error && !lines.includes(res.default_background_error)) {
         lines.push(res.default_background_error);
       }
 
       if (res.thumbnail_ok === true && (!res.lines || res.lines.length === 0)) {
-        lines.push(t(locale, "thumbnailOk"));
+        lines.push(intl.formatMessage(MESSAGES.thumbnailOk));
       } else if (res.thumbnail_ok === false) {
-        lines.push(t(locale, "thumbnailErr", { err: res.thumbnail_error || "unknown" }));
+        lines.push(
+          intl.formatMessage(MESSAGES.thumbnailErr, { err: res.thumbnail_error || "unknown" }),
+        );
       }
 
       const partial = Boolean(
@@ -506,13 +517,13 @@ export function App(): React.JSX.Element {
       );
       return {
         tone: res.tone || (partial ? "warn" : "positive"),
-        title: res.title || t(locale, partial ? "partialTitle" : "successTitle"),
+        title: res.title || intl.formatMessage(partial ? MESSAGES.partialTitle : MESSAGES.successTitle),
         lines,
         openUrl: res.openUrl,
         openUrlLabel: res.openUrlLabel,
       };
     },
-    [locale],
+    [intl],
   );
 
   const handleDynamicFieldChange = useCallback(
@@ -584,8 +595,8 @@ export function App(): React.JSX.Element {
           const fLabel = fDef ? resolveLocalizedText(fDef.label, locale) || fieldId : fieldId;
           setStatus({
             tone: "warn",
-            title: t(locale, "errorTitle"),
-            lines: [t(locale, "missingRequiredField", { field: fLabel })],
+            title: intl.formatMessage(MESSAGES.errorTitle),
+            lines: [intl.formatMessage(MESSAGES.missingRequiredField, { field: fLabel })],
           });
           return;
         }
@@ -599,9 +610,9 @@ export function App(): React.JSX.Element {
         await new Promise((resolve) => setTimeout(resolve, 500));
         setStatus({
           tone: "positive",
-          title: t(locale, "successTitle"),
+          title: intl.formatMessage(MESSAGES.successTitle),
           lines: [
-            t(locale, "demoActionOk", {
+            intl.formatMessage(MESSAGES.demoActionOk, {
               action: resolveLocalizedText(action.label, locale),
             }),
           ],
@@ -620,7 +631,7 @@ export function App(): React.JSX.Element {
     } catch (err) {
       setStatus({
         tone: "critical",
-        title: t(locale, "errorTitle"),
+        title: intl.formatMessage(MESSAGES.errorTitle),
         lines: [err instanceof Error ? err.message : String(err)],
       });
     } finally {
@@ -633,8 +644,8 @@ export function App(): React.JSX.Element {
     if (!cleanTitle) {
       setStatus({
         tone: "warn",
-        title: t(locale, "errorTitle"),
-        lines: [t(locale, "missingTitle")],
+        title: intl.formatMessage(MESSAGES.errorTitle),
+        lines: [intl.formatMessage(MESSAGES.missingTitle)],
       });
       return;
     }
@@ -646,8 +657,8 @@ export function App(): React.JSX.Element {
         await new Promise((resolve) => setTimeout(resolve, 600));
         setStatus({
           tone: "positive",
-          title: t(locale, "successTitle"),
-          lines: [t(locale, "demoPublishOk")],
+          title: intl.formatMessage(MESSAGES.successTitle),
+          lines: [intl.formatMessage(MESSAGES.demoPublishOk)],
         });
         return;
       }
@@ -668,7 +679,7 @@ export function App(): React.JSX.Element {
     } catch (err) {
       setStatus({
         tone: "critical",
-        title: t(locale, "errorTitle"),
+        title: intl.formatMessage(MESSAGES.errorTitle),
         lines: [err instanceof Error ? err.message : String(err)],
       });
     } finally {
@@ -680,8 +691,8 @@ export function App(): React.JSX.Element {
     if (!selectedStreamId) {
       setStatus({
         tone: "warn",
-        title: t(locale, "errorTitle"),
-        lines: [t(locale, "missingStream")],
+        title: intl.formatMessage(MESSAGES.errorTitle),
+        lines: [intl.formatMessage(MESSAGES.missingStream)],
       });
       return;
     }
@@ -692,8 +703,8 @@ export function App(): React.JSX.Element {
         await new Promise((resolve) => setTimeout(resolve, 400));
         setStatus({
           tone: "positive",
-          title: t(locale, "successTitle"),
-          lines: [t(locale, "demoPublishOk")],
+          title: intl.formatMessage(MESSAGES.successTitle),
+          lines: [intl.formatMessage(MESSAGES.demoPublishOk)],
         });
         return;
       }
@@ -706,7 +717,7 @@ export function App(): React.JSX.Element {
     } catch (err) {
       setStatus({
         tone: "critical",
-        title: t(locale, "errorTitle"),
+        title: intl.formatMessage(MESSAGES.errorTitle),
         lines: [err instanceof Error ? err.message : String(err)],
       });
     } finally {
@@ -737,8 +748,8 @@ export function App(): React.JSX.Element {
     if (!trimmedUrl || !/^https?:\/\//i.test(trimmedUrl)) {
       setStatus({
         tone: "warn",
-        title: t(locale, "errorTitle"),
-        lines: [t(locale, "backendUrlRequired")],
+        title: intl.formatMessage(MESSAGES.errorTitle),
+        lines: [intl.formatMessage(MESSAGES.backendUrlRequired)],
       });
       return;
     }
@@ -772,8 +783,8 @@ export function App(): React.JSX.Element {
     dynamicEditedFields.current = new Set();
     setStatus({
       tone: "info",
-      title: t(locale, "connectTitle"),
-      lines: [t(locale, "disconnectedMsg")],
+      title: intl.formatMessage(MESSAGES.connectTitle),
+      lines: [intl.formatMessage(MESSAGES.disconnectedMsg)],
     });
     setView("connect");
   };
@@ -795,29 +806,29 @@ export function App(): React.JSX.Element {
 
   const serviceOptions = useMemo(
     () => [
-      { value: "", label: t(locale, "serviceAutoOption") },
+      { value: "", label: intl.formatMessage(MESSAGES.serviceAutoOption) },
       ...services.map((s) => ({ value: s.id, label: s.label })),
     ],
-    [locale, services],
+    [intl, services],
   );
 
   const streamOptions = useMemo(
     () => [
-      { value: "", label: t(locale, "streamNoneOption") },
+      { value: "", label: intl.formatMessage(MESSAGES.streamNoneOption) },
       ...streams.map((st) => ({ value: st.id, label: st.title })),
     ],
-    [locale, streams],
+    [intl, streams],
   );
 
   const isBusy = busyAction !== null || busyDynamicActionId !== null;
   const headerTitle =
     view === "publish" && uiSchema?.title
-      ? resolveLocalizedText(uiSchema.title, locale) || t(locale, "appTitle")
-      : t(locale, "appTitle");
+      ? resolveLocalizedText(uiSchema.title, locale) || APP_BRAND_NAME
+      : APP_BRAND_NAME;
   const headerSubtitle =
     view === "publish" && uiSchema?.subtitle
-      ? resolveLocalizedText(uiSchema.subtitle, locale) || t(locale, "appSubtitle")
-      : t(locale, "appSubtitle");
+      ? resolveLocalizedText(uiSchema.subtitle, locale) || intl.formatMessage(MESSAGES.appSubtitle)
+      : intl.formatMessage(MESSAGES.appSubtitle);
 
   return (
     <AppUiProvider>
@@ -837,7 +848,7 @@ export function App(): React.JSX.Element {
                     variant="tertiary"
                     size="small"
                     icon={RedoIcon}
-                    ariaLabel={t(locale, "refresh")}
+                    ariaLabel={intl.formatMessage(MESSAGES.refresh)}
                     disabled={loading || isBusy}
                     onClick={handleRefresh}
                   />
@@ -847,7 +858,7 @@ export function App(): React.JSX.Element {
                     variant="tertiary"
                     size="small"
                     icon={CogIcon}
-                    ariaLabel={t(locale, "settings")}
+                    ariaLabel={intl.formatMessage(MESSAGES.settings)}
                     onClick={() => {
                       setDraftBackendUrl(settings.backendBaseUrl);
                       setDraftTeamCode(settings.teamCode);
@@ -862,7 +873,7 @@ export function App(): React.JSX.Element {
                   variant="tertiary"
                   size="small"
                   icon={ArrowLeftIcon}
-                  ariaLabel={t(locale, "back")}
+                  ariaLabel={intl.formatMessage(MESSAGES.back)}
                   onClick={() => setView("publish")}
                 />
               </Column>
@@ -874,60 +885,60 @@ export function App(): React.JSX.Element {
               <Rows spacing="1u" align="center">
                 <LoadingIndicator size="medium" />
                 <Text size="small" tone="secondary">
-                  {t(locale, "loading")}
+                  {intl.formatMessage(MESSAGES.loading)}
                 </Text>
               </Rows>
             </Box>
           ) : view === "connect" ? (
             <Rows spacing="1.5u">
               <Text size="small" tone="secondary">
-                {t(locale, "connectBody")}
+                {intl.formatMessage(MESSAGES.connectBody)}
               </Text>
 
               <FormField
-                label={t(locale, "backendUrlLabel")}
+                label={intl.formatMessage(MESSAGES.backendUrlLabel)}
                 control={(props) => (
                   <TextInput
                     id={props.id}
                     error={props.error}
                     type="url"
                     value={draftBackendUrl}
-                    placeholder={t(locale, "backendUrlPlaceholder")}
+                    placeholder={GATEWAY_URL_PLACEHOLDER}
                     onChange={setDraftBackendUrl}
                   />
                 )}
               />
 
               <FormField
-                label={t(locale, "teamCodeLabel")}
+                label={intl.formatMessage(MESSAGES.teamCodeLabel)}
                 control={(props) => (
                   <TextInput
                     id={props.id}
                     error={props.error}
                     value={draftTeamCode}
-                    placeholder={t(locale, "teamCodePlaceholder")}
+                    placeholder={intl.formatMessage(MESSAGES.teamCodePlaceholder)}
                     onChange={setDraftTeamCode}
                   />
                 )}
               />
 
               <Button variant="primary" stretch onClick={() => void handleSaveSettings()}>
-                {t(locale, "connectBtn")}
+                {intl.formatMessage(MESSAGES.connectBtn)}
               </Button>
 
               <Button variant="secondary" stretch onClick={enterDemoMode}>
-                {t(locale, "tryDemo")}
+                {intl.formatMessage(MESSAGES.tryDemo)}
               </Button>
 
               <Accordion>
-                <AccordionItem title={t(locale, "teamSetupToggle")}>
+                <AccordionItem title={intl.formatMessage(MESSAGES.teamSetupToggle)}>
                   <Rows spacing="1u">
                     <Text size="xsmall" tone="secondary">
-                      {t(locale, "teamSetupBody")}
+                      {intl.formatMessage(MESSAGES.teamSetupBody)}
                     </Text>
                     {brandId && (
                       <FormField
-                        label={t(locale, "brandIdLabel")}
+                        label={intl.formatMessage(MESSAGES.brandIdLabel)}
                         control={(props) => (
                           <Columns spacing="0.5u" alignY="center">
                             <Column width="fluid">
@@ -945,7 +956,7 @@ export function App(): React.JSX.Element {
                                 icon={CopyIcon}
                                 onClick={() => void handleCopyBrandId()}
                               >
-                                {t(locale, copiedBrand ? "copied" : "copy")}
+                                {intl.formatMessage(copiedBrand ? MESSAGES.copied : MESSAGES.copy)}
                               </Button>
                             </Column>
                           </Columns>
@@ -954,7 +965,7 @@ export function App(): React.JSX.Element {
                     )}
                     {userId && (
                       <Text size="xsmall" tone="tertiary">
-                        {t(locale, "userIdLabel")}: {userId}
+                        {intl.formatMessage(MESSAGES.userIdLabel, { userId })}
                       </Text>
                     )}
                   </Rows>
@@ -964,49 +975,49 @@ export function App(): React.JSX.Element {
           ) : view === "settings" ? (
             <Rows spacing="1.5u">
               <FormField
-                label={t(locale, "backendUrlLabel")}
+                label={intl.formatMessage(MESSAGES.backendUrlLabel)}
                 control={(props) => (
                   <TextInput
                     id={props.id}
                     error={props.error}
                     type="url"
                     value={draftBackendUrl}
-                    placeholder={t(locale, "backendUrlPlaceholder")}
+                    placeholder={GATEWAY_URL_PLACEHOLDER}
                     onChange={setDraftBackendUrl}
                   />
                 )}
               />
 
               <FormField
-                label={t(locale, "teamCodeLabel")}
+                label={intl.formatMessage(MESSAGES.teamCodeLabel)}
                 control={(props) => (
                   <TextInput
                     id={props.id}
                     error={props.error}
                     value={draftTeamCode}
-                    placeholder={t(locale, "teamCodePlaceholder")}
+                    placeholder={intl.formatMessage(MESSAGES.teamCodePlaceholder)}
                     onChange={setDraftTeamCode}
                   />
                 )}
               />
 
               <Button variant="primary" stretch onClick={() => void handleSaveSettings()}>
-                {t(locale, "saveReconnect")}
+                {intl.formatMessage(MESSAGES.saveReconnect)}
               </Button>
 
               <Button variant="secondary" stretch onClick={handleDisconnectReset}>
-                {t(locale, "disconnectReset")}
+                {intl.formatMessage(MESSAGES.disconnectReset)}
               </Button>
 
               <Accordion>
-                <AccordionItem title={t(locale, "teamSetupToggle")}>
+                <AccordionItem title={intl.formatMessage(MESSAGES.teamSetupToggle)}>
                   <Rows spacing="1u">
                     <Text size="xsmall" tone="secondary">
-                      {t(locale, "teamSetupBody")}
+                      {intl.formatMessage(MESSAGES.teamSetupBody)}
                     </Text>
                     {brandId && (
                       <FormField
-                        label={t(locale, "brandIdLabel")}
+                        label={intl.formatMessage(MESSAGES.brandIdLabel)}
                         control={(props) => (
                           <Columns spacing="0.5u" alignY="center">
                             <Column width="fluid">
@@ -1024,7 +1035,7 @@ export function App(): React.JSX.Element {
                                 icon={CopyIcon}
                                 onClick={() => void handleCopyBrandId()}
                               >
-                                {t(locale, copiedBrand ? "copied" : "copy")}
+                                {intl.formatMessage(copiedBrand ? MESSAGES.copied : MESSAGES.copy)}
                               </Button>
                             </Column>
                           </Columns>
@@ -1033,7 +1044,7 @@ export function App(): React.JSX.Element {
                     )}
                     {userId && (
                       <Text size="xsmall" tone="tertiary">
-                        {t(locale, "userIdLabel")}: {userId}
+                        {intl.formatMessage(MESSAGES.userIdLabel, { userId })}
                       </Text>
                     )}
                   </Rows>
@@ -1044,18 +1055,24 @@ export function App(): React.JSX.Element {
             <Rows spacing="1.5u">
               {demoMode && (
                 <>
-                  <Alert tone="info" title={t(locale, "demoBannerTitle")}>
-                    {t(locale, "demoBannerBody")}
+                  <Alert tone="info" title={intl.formatMessage(MESSAGES.demoBannerTitle)}>
+                    {intl.formatMessage(MESSAGES.demoBannerBody)}
                   </Alert>
                   <FormField
-                    label={t(locale, "demoPresetLabel")}
+                    label={intl.formatMessage(MESSAGES.demoPresetLabel)}
                     control={(props) => (
                       <SegmentedControl
                         id={props.id}
                         value={demoPreset}
                         options={[
-                          { value: "service", label: t(locale, "demoPresetService") },
-                          { value: "media", label: t(locale, "demoPresetMedia") },
+                          {
+                            value: "service",
+                            label: intl.formatMessage(MESSAGES.demoPresetService),
+                          },
+                          {
+                            value: "media",
+                            label: intl.formatMessage(MESSAGES.demoPresetMedia),
+                          },
                         ]}
                         onChange={(val) => handleSwitchDemoPreset(val as DemoPreset)}
                       />
@@ -1080,14 +1097,16 @@ export function App(): React.JSX.Element {
               ) : (
                 <>
                   <FormField
-                    label={t(locale, "designTitleLabel")}
-                description={titleAutoFilled ? t(locale, "titlePrefilled") : undefined}
+                    label={intl.formatMessage(MESSAGES.designTitleLabel)}
+                description={
+                  titleAutoFilled ? intl.formatMessage(MESSAGES.titlePrefilled) : undefined
+                }
                 control={(props) => (
                   <TextInput
                     id={props.id}
                     error={props.error}
                     value={designTitle}
-                    placeholder={t(locale, "designTitlePlaceholder")}
+                    placeholder={intl.formatMessage(MESSAGES.designTitlePlaceholder)}
                     onChange={(val) => {
                       titleEditedByUser.current = true;
                       setTitleAutoFilled(false);
@@ -1099,8 +1118,10 @@ export function App(): React.JSX.Element {
               />
 
               <FormField
-                label={t(locale, "serviceLabel")}
-                description={serviceAutoMatched ? t(locale, "autoMatched") : undefined}
+                label={intl.formatMessage(MESSAGES.serviceLabel)}
+                description={
+                  serviceAutoMatched ? intl.formatMessage(MESSAGES.autoMatched) : undefined
+                }
                 control={(props) => (
                   <Select
                     id={props.id}
@@ -1117,8 +1138,10 @@ export function App(): React.JSX.Element {
               />
 
               <FormField
-                label={t(locale, "streamLabel")}
-                description={streamAutoMatched ? t(locale, "autoMatched") : undefined}
+                label={intl.formatMessage(MESSAGES.streamLabel)}
+                description={
+                  streamAutoMatched ? intl.formatMessage(MESSAGES.autoMatched) : undefined
+                }
                 control={(props) => (
                   <Select
                     id={props.id}
@@ -1137,7 +1160,7 @@ export function App(): React.JSX.Element {
               <Columns spacing="1u" alignY="end">
                 <Column width="1/2">
                   <FormField
-                    label={t(locale, "autoAdvanceLabel")}
+                    label={intl.formatMessage(MESSAGES.autoAdvanceLabel)}
                     control={(props) => (
                       <NumberInput
                         id={props.id}
@@ -1159,7 +1182,7 @@ export function App(): React.JSX.Element {
                 </Column>
                 <Column width="1/2">
                   <FormField
-                    label={t(locale, "thumbnailPageLabel")}
+                    label={intl.formatMessage(MESSAGES.thumbnailPageLabel)}
                     control={(props) => (
                       <NumberInput
                         id={props.id}
@@ -1180,22 +1203,22 @@ export function App(): React.JSX.Element {
               </Columns>
 
               <Checkbox
-                label={t(locale, "autoAdvanceLoopLabel")}
+                label={intl.formatMessage(MESSAGES.autoAdvanceLoopLabel)}
                 checked={settings.autoAdvanceLoop}
                 onChange={(_, checked) => updateSettings({ autoAdvanceLoop: checked })}
               />
               <Checkbox
-                label={t(locale, "applyCuelistLabel")}
+                label={intl.formatMessage(MESSAGES.applyCuelistLabel)}
                 checked={settings.applyToCuelist}
                 onChange={(_, checked) => updateSettings({ applyToCuelist: checked })}
               />
               <Checkbox
-                label={t(locale, "clearSongBgLabel")}
+                label={intl.formatMessage(MESSAGES.clearSongBgLabel)}
                 checked={settings.setSongBackground}
                 onChange={(_, checked) => updateSettings({ setSongBackground: checked })}
               />
               <Checkbox
-                label={t(locale, "overwriteLabel")}
+                label={intl.formatMessage(MESSAGES.overwriteLabel)}
                 checked={settings.overwrite}
                 onChange={(_, checked) => updateSettings({ overwrite: checked })}
               />
@@ -1207,7 +1230,9 @@ export function App(): React.JSX.Element {
                 disabled={isBusy}
                 onClick={() => void handlePublish("all")}
               >
-                {busyAction === "all" ? t(locale, "publishing") : t(locale, "publishAll")}
+                {busyAction === "all"
+                  ? intl.formatMessage(MESSAGES.publishing)
+                  : intl.formatMessage(MESSAGES.publishAll)}
               </Button>
 
               <Columns spacing="1u">
@@ -1220,7 +1245,7 @@ export function App(): React.JSX.Element {
                     disabled={isBusy}
                     onClick={() => void handlePublish("wt")}
                   >
-                    {t(locale, "publishWtOnly")}
+                    {intl.formatMessage(MESSAGES.publishWtOnly)}
                   </Button>
                 </Column>
                 <Column width="1/2">
@@ -1232,7 +1257,7 @@ export function App(): React.JSX.Element {
                     disabled={!selectedStreamId || isBusy}
                     onClick={() => void handleThumbOnly()}
                   >
-                    {t(locale, "publishThumbOnly")}
+                    {intl.formatMessage(MESSAGES.publishThumbOnly)}
                   </Button>
                 </Column>
               </Columns>
@@ -1254,7 +1279,9 @@ export function App(): React.JSX.Element {
                     href={status.openUrl}
                     requestOpenExternalUrl={() => openExternal(status.openUrl!)}
                   >
-                    <Text size="xsmall">{status.openUrlLabel || t(locale, "openLink")}</Text>
+                    <Text size="xsmall">
+                      {status.openUrlLabel || intl.formatMessage(MESSAGES.openLink)}
+                    </Text>
                   </Link>
                 )}
               </Rows>
@@ -1268,7 +1295,7 @@ export function App(): React.JSX.Element {
                   href={__SETUP_GUIDE_URL__}
                   requestOpenExternalUrl={() => openExternal(__SETUP_GUIDE_URL__)}
                 >
-                  <Text size="xsmall">{t(locale, "setupGuide")}</Text>
+                  <Text size="xsmall">{intl.formatMessage(MESSAGES.setupGuide)}</Text>
                 </Link>
               </Column>
               <Column width="content">
@@ -1276,7 +1303,7 @@ export function App(): React.JSX.Element {
                   href={__PRIVACY_URL__}
                   requestOpenExternalUrl={() => openExternal(__PRIVACY_URL__)}
                 >
-                  <Text size="xsmall">{t(locale, "privacyPolicy")}</Text>
+                  <Text size="xsmall">{intl.formatMessage(MESSAGES.privacyPolicy)}</Text>
                 </Link>
               </Column>
               <Column width="content">
@@ -1284,7 +1311,7 @@ export function App(): React.JSX.Element {
                   href={__TERMS_URL__}
                   requestOpenExternalUrl={() => openExternal(__TERMS_URL__)}
                 >
-                  <Text size="xsmall">{t(locale, "termsOfUse")}</Text>
+                  <Text size="xsmall">{intl.formatMessage(MESSAGES.termsOfUse)}</Text>
                 </Link>
               </Column>
             </Columns>

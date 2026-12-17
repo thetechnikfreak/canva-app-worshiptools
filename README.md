@@ -12,7 +12,7 @@ No Canva Enterprise required: once a team admin adds the team's Canva `brandId` 
 - **Server-Driven n8n App Builder (v2.2.0)**: if `GET /webhook/canva-context` returns a `ui` schema, the app dynamically renders custom inputs, conditional fields, collapsible sections, and action buttons via native `@canva/app-ui-kit` components — letting any team build a custom media uploader or workflow app purely in n8n without rebuilding the Canva bundle. See [N8N_APP_BUILDER.md](./N8N_APP_BUILDER.md).
 - **Frictionless Connect & Demo Mode**: users without a configured gateway can connect their own self-hosted backend or click **Try interactive demo** (with a toggle between **Service** and **Media / n8n** views) without hitting a login wall.
 - **Clean Marketplace-ready SDK usage**: uses official `@canva/platform` `requestOpenExternalUrl` links, supports Disconnect / Reset, and contains zero `window.__canva__` or undocumented reflection hacks.
-- **Bilingual UI**: German (`de`) and English (`en`) auto-detected from browser locale.
+- **Official Canva Localization (`@canva/app-i18n-kit` + `react-intl`, v2.3.0)**: all UI strings are defined in `src/messages.ts` in US English with translator descriptions and automatically extracted to `dist/messages_en.json` during `npm run build` (or standalone via `npm run extract`) for Canva Marketplace review. Dynamic n8n `ui` schema labels automatically follow Canva's active locale (`de` / `en`).
 
 ## Build
 
@@ -25,8 +25,8 @@ CANVA_PRESET_GATEWAY_URL=https://your-team-gateway.example/webhook
 CANVA_PRESET_BRAND_IDS=<your-canva-brand-id>
 CANVA_PRESET_USER_IDS=<optional-fallback-user-ids>
 
-CANVA_PRIVACY_URL=https://github.com/thetechnikfreak/worshiptools-api#privacy
-CANVA_TERMS_URL=https://github.com/thetechnikfreak/worshiptools-api#terms
+CANVA_PRIVACY_URL=https://github.com/thetechnikfreak/worshiptools-api/blob/main/PRIVACY.md
+CANVA_TERMS_URL=https://github.com/thetechnikfreak/worshiptools-api/blob/main/TERMS.md
 ```
 
 ```bash
@@ -35,6 +35,8 @@ npm run typecheck
 npm run build
 ```
 
-This generates a single self-contained upload bundle at `dist/app.js`.
+This generates:
+- `dist/app.js` — single self-contained upload bundle.
+- `dist/messages_en.json` — validated US-English translation catalog for Canva Developer Portal (**Code upload → Translations**).
 
-See [SUBMISSION_GUIDE.md](./SUBMISSION_GUIDE.md) for Canva Developer Portal permissions, Marketplace listing copy, and reviewer instructions.
+See [SUBMISSION_GUIDE.md](./SUBMISSION_GUIDE.md) for all 15 Canva Marketplace submission items, copy-paste answers, and reviewer instructions.
