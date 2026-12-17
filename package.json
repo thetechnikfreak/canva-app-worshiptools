@@ -1,0 +1,31 @@
+{
+  "name": "canva-app-worshiptools",
+  "version": "2.2.0",
+  "private": true,
+  "description": "Publish Canva presentations and graphics directly to WorshipTools Presenter cuelists and YouTube Live.",
+  "license": "MIT",
+  "scripts": {
+    "build": "webpack --mode production",
+    "dev": "webpack --mode development --watch",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@canva/app-ui-kit": "^5.16.2",
+    "@canva/design": "^3.0.0",
+    "@canva/intents": "^2.9.0",
+    "@canva/platform": "^2.2.3",
+    "@canva/user": "^2.3.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "css-loader": "^7.1.2",
+    "style-loader": "^4.0.0",
+    "ts-loader": "^9.5.1",
+    "typescript": "^5.7.2",
+    "webpack": "^5.97.1",
+    "webpack-cli": "^6.0.1"
+  }
+}
