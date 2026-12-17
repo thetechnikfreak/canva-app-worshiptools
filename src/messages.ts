@@ -41,6 +41,11 @@ export const MESSAGES = defineMessages({
     defaultMessage: "Prefilled from Canva design title",
     description: "Helper text below a text input indicating the value was populated automatically from the open Canva design. Do not translate 'Canva'.",
   },
+  titleUsesDesignDefault: {
+    id: "wt.titleUsesDesignDefault",
+    defaultMessage: "Defaults to design title: {title}",
+    description: "Helper text below an empty Export title input showing the Canva design title that will be used by default. {title} is the design title.",
+  },
   serviceLabel: {
     id: "wt.serviceLabel",
     defaultMessage: "WorshipTools Service",
@@ -135,6 +140,11 @@ export const MESSAGES = defineMessages({
     id: "wt.errorTitle",
     defaultMessage: "Error",
     description: "Noun. Short title of error or validation alert banners.",
+  },
+  unknownError: {
+    id: "wt.unknownError",
+    defaultMessage: "Unknown error",
+    description: "Fallback error text shown when an API call fails without a specific error message.",
   },
   uploadedFiles: {
     id: "wt.uploadedFiles",

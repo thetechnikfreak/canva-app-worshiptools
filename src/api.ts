@@ -1,5 +1,6 @@
 import { getDesignMetadata, getDesignToken } from "@canva/design";
 import { auth } from "@canva/user";
+import type { Locale } from "./i18n";
 import {
   normalizeUiSchema,
   sanitizeHttpsUrl,
@@ -140,7 +141,10 @@ export function extractGermanDate(text: string): string {
   return "";
 }
 
-export function buildDemoContext(designTitle: string): {
+export function buildDemoContext(
+  designTitle: string,
+  locale: Locale = "en",
+): {
   services: ServiceItem[];
   streams: StreamItem[];
 } {
@@ -158,50 +162,86 @@ export function buildDemoContext(designTitle: string): {
   const followingDe = formatDateDE(followingSunday);
   const followingIso = formatDateISO(followingSunday);
 
-  const services: ServiceItem[] = [
-    {
-      id: "demo-svc-1",
-      name: "Hope & Renewal",
-      type: "Sunday Service",
-      date_de: nextDe,
-      date_iso: nextIso,
-      label: `${nextDe} · Sunday Service – Hope & Renewal`,
-    },
-    {
-      id: "demo-svc-2",
-      name: "Evening Worship",
-      type: "Worship Night",
-      date_de: followingDe,
-      date_iso: followingIso,
-      label: `${followingDe} · Worship Night – Evening Worship`,
-    },
-  ];
+  const isDe = locale === "de";
+  const services: ServiceItem[] = isDe
+    ? [
+        {
+          id: "demo-svc-1",
+          name: "Hoffnung & Erneuerung",
+          type: "Gottesdienst",
+          date_de: nextDe,
+          date_iso: nextIso,
+          label: `${nextDe} · Gottesdienst – Hoffnung & Erneuerung`,
+        },
+        {
+          id: "demo-svc-2",
+          name: "Lobpreisabend",
+          type: "Lobpreisabend",
+          date_de: followingDe,
+          date_iso: followingIso,
+          label: `${followingDe} · Lobpreisabend`,
+        },
+      ]
+    : [
+        {
+          id: "demo-svc-1",
+          name: "Hope & Renewal",
+          type: "Sunday Service",
+          date_de: nextDe,
+          date_iso: nextIso,
+          label: `${nextDe} · Sunday Service – Hope & Renewal`,
+        },
+        {
+          id: "demo-svc-2",
+          name: "Evening Worship",
+          type: "Worship Night",
+          date_de: followingDe,
+          date_iso: followingIso,
+          label: `${followingDe} · Worship Night – Evening Worship`,
+        },
+      ];
 
-  const streams: StreamItem[] = [
-    {
-      id: "demo-stream-1",
-      title: `Sunday Service Livestream ${nextDe}`,
-      scheduledStartTime: `${nextIso}T09:00:00Z`,
-    },
-    {
-      id: "demo-stream-2",
-      title: `Evening Worship Livestream ${followingDe}`,
-      scheduledStartTime: `${followingIso}T18:00:00Z`,
-    },
-  ];
+  const streams: StreamItem[] = isDe
+    ? [
+        {
+          id: "demo-stream-1",
+          title: `Gottesdienst Livestream ${nextDe}`,
+          scheduledStartTime: `${nextIso}T09:00:00Z`,
+        },
+        {
+          id: "demo-stream-2",
+          title: `Lobpreisabend Livestream ${followingDe}`,
+          scheduledStartTime: `${followingIso}T18:00:00Z`,
+        },
+      ]
+    : [
+        {
+          id: "demo-stream-1",
+          title: `Sunday Service Livestream ${nextDe}`,
+          scheduledStartTime: `${nextIso}T09:00:00Z`,
+        },
+        {
+          id: "demo-stream-2",
+          title: `Evening Worship Livestream ${followingDe}`,
+          scheduledStartTime: `${followingIso}T18:00:00Z`,
+        },
+      ];
 
   const titleDate = extractGermanDate(designTitle);
   if (titleDate && titleDate !== nextDe && titleDate !== followingDe) {
     const [dd, mm, yyyy] = titleDate.split(".");
     const titleIso = `${yyyy}-${mm}-${dd}`;
-    const cleanName = designTitle.replace(titleDate, "").replace(/[|–—-]+/g, " ").trim() || "Service";
+    const defaultServiceName = isDe ? "Gottesdienst" : "Service";
+    const serviceType = isDe ? "Gottesdienst" : "Sunday Service";
+    const cleanName =
+      designTitle.replace(titleDate, "").replace(/[|–—-]+/g, " ").trim() || defaultServiceName;
     services.unshift({
       id: "demo-svc-match",
       name: cleanName,
-      type: "Sunday Service",
+      type: serviceType,
       date_de: titleDate,
       date_iso: titleIso,
-      label: `${titleDate} · Sunday Service – ${cleanName}`,
+      label: `${titleDate} · ${serviceType} – ${cleanName}`,
     });
     streams.unshift({
       id: "demo-stream-match",

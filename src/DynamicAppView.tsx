@@ -1,5 +1,4 @@
 import React, { useMemo } from "react";
-import { useIntl } from "react-intl";
 import {
   Accordion,
   AccordionItem,
@@ -18,7 +17,7 @@ import {
   TextInput,
 } from "@canva/app-ui-kit";
 import type { ServiceItem, StreamItem } from "./api";
-import type { Locale } from "./i18n";
+import { useAppMessages, type Locale } from "./i18n";
 import { MESSAGES } from "./messages";
 import {
   buildFieldOptions,
@@ -38,6 +37,7 @@ export interface DynamicAppViewProps {
   values: DynamicFieldValues;
   autoFilledFields: Record<string, boolean>;
   autoMatchedFields: Record<string, boolean>;
+  detectedDesignTitle?: string;
   busyActionId: string | null;
   onChangeField: (field: GatewayField, value: string | number | boolean) => void;
   onTriggerAction: (action: GatewayAction) => void;
@@ -67,11 +67,12 @@ export function DynamicAppView({
   values,
   autoFilledFields,
   autoMatchedFields,
+  detectedDesignTitle = "",
   busyActionId,
   onChangeField,
   onTriggerAction,
 }: DynamicAppViewProps): React.JSX.Element {
-  const intl = useIntl();
+  const { formatMessage } = useAppMessages();
   const { topFields, sections } = useMemo(() => {
     const top: GatewayField[] = [];
     const grouped = new Map<string, GatewayField[]>();
@@ -119,14 +120,22 @@ export function DynamicAppView({
     const label = resolveLocalizedText(field.label, locale);
     const placeholder = resolveLocalizedText(field.placeholder, locale);
     const rawDesc = resolveLocalizedText(field.description, locale);
+    const currentValue = values[field.id];
+    const isDesignTitleField = field.autoFill === "designTitle";
+    const resolvedPlaceholder =
+      (isDesignTitleField && detectedDesignTitle) || placeholder || undefined;
     const description =
       rawDesc ||
       (autoFilledFields[field.id]
-        ? intl.formatMessage(MESSAGES.titlePrefilled)
-        : autoMatchedFields[field.id]
-          ? intl.formatMessage(MESSAGES.autoMatched)
-          : undefined);
-    const currentValue = values[field.id];
+        ? formatMessage(MESSAGES.titlePrefilled)
+        : isDesignTitleField &&
+            typeof currentValue === "string" &&
+            !currentValue.trim() &&
+            detectedDesignTitle
+          ? formatMessage(MESSAGES.titleUsesDesignDefault, { title: detectedDesignTitle })
+          : autoMatchedFields[field.id]
+            ? formatMessage(MESSAGES.autoMatched)
+            : undefined);
 
     if (field.type === "info") {
       return (
@@ -177,7 +186,7 @@ export function DynamicAppView({
               minRows={2}
               maxRows={6}
               value={typeof currentValue === "string" ? currentValue : ""}
-              placeholder={placeholder || undefined}
+              placeholder={resolvedPlaceholder}
               onChange={(val) => onChangeField(field, val)}
             />
           )}
@@ -267,7 +276,7 @@ export function DynamicAppView({
             id={props.id}
             error={props.error}
             value={typeof currentValue === "string" ? currentValue : ""}
-            placeholder={placeholder || undefined}
+            placeholder={resolvedPlaceholder}
             onChange={(val) => onChangeField(field, val)}
           />
         )}

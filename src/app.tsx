@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useIntl } from "react-intl";
 import {
   Accordion,
   AccordionItem,
@@ -41,7 +40,7 @@ import {
   type StreamItem,
 } from "./api";
 import { DynamicAppView } from "./DynamicAppView";
-import { resolveLocale } from "./i18n";
+import { useAppMessages } from "./i18n";
 import { MESSAGES } from "./messages";
 import {
   buildDemoMediaUploaderSchema,
@@ -100,12 +99,11 @@ type ViewMode = "publish" | "connect" | "settings";
 type DemoPreset = "service" | "media";
 
 // Non-translatable brand and example literals excluded from messages_en.json
-const APP_BRAND_NAME = "WorshipTools Publisher";
+const APP_BRAND_NAME = "WorshipTools Sync";
 const GATEWAY_URL_PLACEHOLDER = "https://your-gateway.example/webhook";
 
 export function App(): React.JSX.Element {
-  const intl = useIntl();
-  const locale = useMemo(() => resolveLocale(intl.locale), [intl.locale]);
+  const { locale, formatMessage } = useAppMessages();
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [draftBackendUrl, setDraftBackendUrl] = useState(settings.backendBaseUrl);
   const [draftTeamCode, setDraftTeamCode] = useState(settings.teamCode);
@@ -118,8 +116,13 @@ export function App(): React.JSX.Element {
   const [busyDynamicActionId, setBusyDynamicActionId] = useState<string | null>(null);
 
   const [designTitle, setDesignTitle] = useState("");
+  const [detectedDesignTitle, setDetectedDesignTitle] = useState("");
   const [titleAutoFilled, setTitleAutoFilled] = useState(false);
   const titleEditedByUser = useRef(false);
+  const detectedDesignTitleRef = useRef("");
+  const designTitleRef = useRef("");
+  const lastSyncedDesignTitleRef = useRef("");
+  const usedDemoFallbackTitleRef = useRef(false);
 
   const [uiSchema, setUiSchema] = useState<GatewayUiSchema | null>(null);
   const [dynamicValues, setDynamicValues] = useState<DynamicFieldValues>({});
@@ -148,6 +151,8 @@ export function App(): React.JSX.Element {
   streamsRef.current = streams;
   uiSchemaRef.current = uiSchema;
   dynamicValuesRef.current = dynamicValues;
+  designTitleRef.current = designTitle;
+  detectedDesignTitleRef.current = detectedDesignTitle;
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setSettings((prev) => saveSettings({ ...prev, ...patch }));
@@ -175,13 +180,29 @@ export function App(): React.JSX.Element {
   );
 
   const applyDetectedTitle = useCallback(
-    (candidate: string, svcList: ServiceItem[], stList: StreamItem[], forceIfEmpty = false) => {
+    (candidate: string, svcList: ServiceItem[], stList: StreamItem[], forcePrefill = false) => {
       const clean = candidate.trim();
       if (!clean) return;
-      if (!titleEditedByUser.current || forceIfEmpty) {
+      detectedDesignTitleRef.current = clean;
+      setDetectedDesignTitle((prev) => (prev === clean ? prev : clean));
+
+      const shouldFill =
+        !titleEditedByUser.current ||
+        forcePrefill ||
+        usedDemoFallbackTitleRef.current ||
+        (!designTitleRef.current.trim() && clean !== lastSyncedDesignTitleRef.current);
+
+      if (shouldFill) {
+        const changed = designTitleRef.current !== clean || lastSyncedDesignTitleRef.current !== clean;
+        designTitleRef.current = clean;
+        lastSyncedDesignTitleRef.current = clean;
+        titleEditedByUser.current = false;
+        usedDemoFallbackTitleRef.current = false;
         setDesignTitle(clean);
         setTitleAutoFilled(true);
-        syncAutoMatches(clean, svcList, stList);
+        if (changed || svcList.length > 0 || stList.length > 0) {
+          syncAutoMatches(clean, svcList, stList);
+        }
       }
     },
     [syncAutoMatches],
@@ -229,9 +250,11 @@ export function App(): React.JSX.Element {
 
       for (const field of schema.fields) {
         if (field.autoFill === "designTitle" && !dynamicEditedFields.current.has(field.id)) {
-          nextValues[field.id] = clean;
-          filledPatch[field.id] = true;
-          changed = true;
+          if (nextValues[field.id] !== clean) {
+            nextValues[field.id] = clean;
+            filledPatch[field.id] = true;
+            changed = true;
+          }
         }
       }
       if (!changed) return;
@@ -255,6 +278,23 @@ export function App(): React.JSX.Element {
       }
     },
     [locale],
+  );
+
+  const syncLiveDesignTitle = useCallback(
+    async (forceIfChanged = false): Promise<string> => {
+      const freshTitle = await readDesignTitle();
+      if (!freshTitle) return "";
+      const changed = freshTitle !== lastSyncedDesignTitleRef.current;
+      applyDetectedTitle(
+        freshTitle,
+        servicesRef.current,
+        streamsRef.current,
+        forceIfChanged && changed,
+      );
+      applyDynamicTitleSync(freshTitle, servicesRef.current, streamsRef.current);
+      return freshTitle;
+    },
+    [applyDetectedTitle, applyDynamicTitleSync],
   );
 
   const loadData = useCallback(
@@ -296,8 +336,8 @@ export function App(): React.JSX.Element {
         setUiSchema(null);
         setStatus({
           tone: "info",
-          title: intl.formatMessage(MESSAGES.connectTitle),
-          lines: [intl.formatMessage(MESSAGES.connectionError, { err: ctx.message })],
+          title: formatMessage(MESSAGES.connectTitle),
+          lines: [formatMessage(MESSAGES.connectionError, { err: ctx.message })],
         });
         setView("connect");
         setLoading(false);
@@ -314,7 +354,7 @@ export function App(): React.JSX.Element {
       const titleForMatch =
         bestTitle && (!titleEditedByUser.current || options?.forceTitlePrefill)
           ? bestTitle
-          : designTitle;
+          : designTitleRef.current || bestTitle;
       syncAutoMatches(titleForMatch, ctx.services, ctx.streams);
 
       if (ctx.ui) {
@@ -332,7 +372,7 @@ export function App(): React.JSX.Element {
 
       setLoading(false);
     },
-    [applyDetectedTitle, applyDynamicSchema, designTitle, intl, syncAutoMatches],
+    [applyDetectedTitle, applyDynamicSchema, formatMessage, syncAutoMatches],
   );
 
   useEffect(() => {
@@ -375,35 +415,63 @@ export function App(): React.JSX.Element {
   }, []);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (!detectedDesignTitleRef.current) {
+        void syncLiveDesignTitle();
+      }
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [syncLiveDesignTitle]);
+
+  useEffect(() => {
     const onFocus = () => {
-      void readDesignTitle().then((freshTitle) => {
-        if (!freshTitle) return;
-        if (!titleEditedByUser.current) {
-          applyDetectedTitle(freshTitle, servicesRef.current, streamsRef.current);
-        }
-        applyDynamicTitleSync(freshTitle, servicesRef.current, streamsRef.current);
-      });
+      void syncLiveDesignTitle();
+    };
+    const onVisibility = () => {
+      if (!document.hidden) {
+        void syncLiveDesignTitle();
+      }
     };
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [applyDetectedTitle, applyDynamicTitleSync]);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [syncLiveDesignTitle]);
 
-  const enterDemoMode = useCallback(() => {
-    const demoTitle = designTitle.trim() || "Sunday Service 13.12.2026";
-    const { services: demoServices, streams: demoStreams } = buildDemoContext(demoTitle);
+  useEffect(() => {
+    if (view !== "publish") return;
+    const interval = window.setInterval(() => {
+      if (!document.hidden) {
+        void syncLiveDesignTitle();
+      }
+    }, 2500);
+    return () => window.clearInterval(interval);
+  }, [syncLiveDesignTitle, view]);
+
+  const enterDemoMode = useCallback(async () => {
+    const liveTitle = (await readDesignTitle()) || detectedDesignTitleRef.current;
+    const fallbackDemoTitle =
+      locale === "de" ? "Gottesdienst 13.12.2026" : "Sunday Service 13.12.2026";
+    const demoTitle = liveTitle || fallbackDemoTitle;
+    const { services: demoServices, streams: demoStreams } = buildDemoContext(demoTitle, locale);
     setServices(demoServices);
     setStreams(demoStreams);
     setDemoMode(true);
     setDemoPreset("service");
     setUiSchema(null);
     setStatus(null);
-    if (!designTitle.trim()) {
+    usedDemoFallbackTitleRef.current = !liveTitle;
+    if (liveTitle) {
+      applyDetectedTitle(liveTitle, demoServices, demoStreams, true);
+    } else if (!designTitleRef.current.trim()) {
       setDesignTitle(demoTitle);
       setTitleAutoFilled(false);
     }
-    syncAutoMatches(designTitle.trim() || demoTitle, demoServices, demoStreams);
+    syncAutoMatches(designTitleRef.current.trim() || demoTitle, demoServices, demoStreams);
     setView("publish");
-  }, [designTitle, syncAutoMatches]);
+  }, [applyDetectedTitle, locale, syncAutoMatches]);
 
   const handleSwitchDemoPreset = useCallback(
     (next: DemoPreset) => {
@@ -411,10 +479,12 @@ export function App(): React.JSX.Element {
       setStatus(null);
       if (next === "media") {
         const schema = buildDemoMediaUploaderSchema();
+        const fallbackDemoTitle =
+          locale === "de" ? "Gottesdienst 13.12.2026" : "Sunday Service 13.12.2026";
         applyDynamicSchema(
           schema,
           "",
-          designTitle.trim() || "Sunday Service 13.12.2026",
+          detectedDesignTitleRef.current || designTitleRef.current.trim() || fallbackDemoTitle,
           services,
           streams,
           true,
@@ -423,7 +493,7 @@ export function App(): React.JSX.Element {
         setUiSchema(null);
       }
     },
-    [applyDynamicSchema, designTitle, services, streams],
+    [applyDynamicSchema, locale, services, streams],
   );
 
   const buildPublishStatus = useCallback(
@@ -432,10 +502,10 @@ export function App(): React.JSX.Element {
         const errorLines =
           Array.isArray(res.lines) && res.lines.length > 0
             ? res.lines
-            : [res.error || res.message || "Unknown error"];
+            : [res.error || res.message || formatMessage(MESSAGES.unknownError)];
         return {
           tone: res.tone || "critical",
-          title: res.title || intl.formatMessage(MESSAGES.errorTitle),
+          title: res.title || formatMessage(MESSAGES.errorTitle),
           lines: errorLines,
           openUrl: res.openUrl,
           openUrlLabel: res.openUrlLabel,
@@ -457,11 +527,11 @@ export function App(): React.JSX.Element {
         const overwritten = uploaded.filter((u) => u.overwritten).length;
         lines.push(
           overwritten > 0
-            ? intl.formatMessage(MESSAGES.uploadedFilesOverwritten, {
+            ? formatMessage(MESSAGES.uploadedFilesOverwritten, {
                 count: uploaded.length,
                 overwritten,
               })
-            : intl.formatMessage(MESSAGES.uploadedFiles, { count: uploaded.length }),
+            : formatMessage(MESSAGES.uploadedFiles, { count: uploaded.length }),
         );
       }
 
@@ -485,12 +555,12 @@ export function App(): React.JSX.Element {
           parts.push(`Songs BG ${c.songs_background_updated}`);
         }
         lines.push(
-          intl.formatMessage(MESSAGES.cuelistUpdated, {
+          formatMessage(MESSAGES.cuelistUpdated, {
             summary: parts.length ? parts.join(" · ") : c.service_name || c.service_id || "",
           }),
         );
       } else if (res.cuelist && res.cuelist.matched === false && (!res.lines || res.lines.length === 0)) {
-        lines.push(intl.formatMessage(MESSAGES.cuelistNoMatch));
+        lines.push(formatMessage(MESSAGES.cuelistNoMatch));
       }
 
       if (res.cuelist_error && !lines.includes(res.cuelist_error)) {
@@ -498,17 +568,17 @@ export function App(): React.JSX.Element {
       }
 
       if (res.default_background?.updated && (!res.lines || res.lines.length === 0)) {
-        lines.push(intl.formatMessage(MESSAGES.defaultBgUpdated));
+        lines.push(formatMessage(MESSAGES.defaultBgUpdated));
       }
       if (res.default_background_error && !lines.includes(res.default_background_error)) {
         lines.push(res.default_background_error);
       }
 
       if (res.thumbnail_ok === true && (!res.lines || res.lines.length === 0)) {
-        lines.push(intl.formatMessage(MESSAGES.thumbnailOk));
+        lines.push(formatMessage(MESSAGES.thumbnailOk));
       } else if (res.thumbnail_ok === false) {
         lines.push(
-          intl.formatMessage(MESSAGES.thumbnailErr, { err: res.thumbnail_error || "unknown" }),
+          formatMessage(MESSAGES.thumbnailErr, { err: res.thumbnail_error || "unknown" }),
         );
       }
 
@@ -517,13 +587,13 @@ export function App(): React.JSX.Element {
       );
       return {
         tone: res.tone || (partial ? "warn" : "positive"),
-        title: res.title || intl.formatMessage(partial ? MESSAGES.partialTitle : MESSAGES.successTitle),
+        title: res.title || formatMessage(partial ? MESSAGES.partialTitle : MESSAGES.successTitle),
         lines,
         openUrl: res.openUrl,
         openUrlLabel: res.openUrlLabel,
       };
     },
-    [intl],
+    [formatMessage],
   );
 
   const handleDynamicFieldChange = useCallback(
@@ -580,10 +650,41 @@ export function App(): React.JSX.Element {
 
   const handleDynamicAction = async (action: GatewayAction) => {
     const schema = uiSchemaRef.current;
+    const sdkTitle = await readDesignTitle();
+    if (sdkTitle) {
+      detectedDesignTitleRef.current = sdkTitle;
+      setDetectedDesignTitle((prev) => (prev === sdkTitle ? prev : sdkTitle));
+    }
+    const liveTitle = sdkTitle || detectedDesignTitleRef.current || designTitleRef.current.trim();
     const currentVals = dynamicValuesRef.current;
+    const resolvedVals: DynamicFieldValues = { ...currentVals };
+    let filledAny = false;
+    const filledPatch: Record<string, boolean> = {};
+
+    if (schema && liveTitle) {
+      for (const field of schema.fields) {
+        if (field.autoFill !== "designTitle") continue;
+        const val = resolvedVals[field.id];
+        const isBlank = typeof val !== "string" || !val.trim();
+        if (!dynamicEditedFields.current.has(field.id) || isBlank) {
+          if (resolvedVals[field.id] !== liveTitle) {
+            resolvedVals[field.id] = liveTitle;
+            filledPatch[field.id] = true;
+            filledAny = true;
+          }
+        }
+      }
+    }
+
+    if (filledAny) {
+      dynamicValuesRef.current = resolvedVals;
+      setDynamicValues(resolvedVals);
+      setDynamicAutoFilled((prev) => ({ ...prev, ...filledPatch }));
+    }
+
     if (schema && action.requiresFields) {
       for (const fieldId of action.requiresFields) {
-        const val = currentVals[fieldId];
+        const val = resolvedVals[fieldId];
         const empty =
           typeof val === "string"
             ? val.trim().length === 0
@@ -595,8 +696,8 @@ export function App(): React.JSX.Element {
           const fLabel = fDef ? resolveLocalizedText(fDef.label, locale) || fieldId : fieldId;
           setStatus({
             tone: "warn",
-            title: intl.formatMessage(MESSAGES.errorTitle),
-            lines: [intl.formatMessage(MESSAGES.missingRequiredField, { field: fLabel })],
+            title: formatMessage(MESSAGES.errorTitle),
+            lines: [formatMessage(MESSAGES.missingRequiredField, { field: fLabel })],
           });
           return;
         }
@@ -610,9 +711,9 @@ export function App(): React.JSX.Element {
         await new Promise((resolve) => setTimeout(resolve, 500));
         setStatus({
           tone: "positive",
-          title: intl.formatMessage(MESSAGES.successTitle),
+          title: formatMessage(MESSAGES.successTitle),
           lines: [
-            intl.formatMessage(MESSAGES.demoActionOk, {
+            formatMessage(MESSAGES.demoActionOk, {
               action: resolveLocalizedText(action.label, locale),
             }),
           ],
@@ -620,7 +721,7 @@ export function App(): React.JSX.Element {
         return;
       }
 
-      const res = await executeGatewayAction(settings, action, currentVals, designTitle);
+      const res = await executeGatewayAction(settings, action, resolvedVals, liveTitle);
       if (res.fieldUpdates && typeof res.fieldUpdates === "object") {
         setDynamicValues((prev) => ({ ...prev, ...res.fieldUpdates }));
       }
@@ -631,7 +732,7 @@ export function App(): React.JSX.Element {
     } catch (err) {
       setStatus({
         tone: "critical",
-        title: intl.formatMessage(MESSAGES.errorTitle),
+        title: formatMessage(MESSAGES.errorTitle),
         lines: [err instanceof Error ? err.message : String(err)],
       });
     } finally {
@@ -640,12 +741,28 @@ export function App(): React.JSX.Element {
   };
 
   const handlePublish = async (mode: "all" | "wt") => {
-    const cleanTitle = designTitle.trim() || (await readDesignTitle());
+    let cleanTitle = designTitle.trim();
+    if (!titleEditedByUser.current) {
+      const liveTitle = await readDesignTitle();
+      if (liveTitle) {
+        cleanTitle = liveTitle;
+        if (liveTitle !== designTitle || liveTitle !== detectedDesignTitleRef.current) {
+          applyDetectedTitle(liveTitle, servicesRef.current, streamsRef.current, true);
+        }
+      }
+    }
+    if (!cleanTitle) {
+      const fallbackTitle = (await readDesignTitle()) || detectedDesignTitleRef.current;
+      if (fallbackTitle) {
+        cleanTitle = fallbackTitle;
+        applyDetectedTitle(fallbackTitle, servicesRef.current, streamsRef.current, true);
+      }
+    }
     if (!cleanTitle) {
       setStatus({
         tone: "warn",
-        title: intl.formatMessage(MESSAGES.errorTitle),
-        lines: [intl.formatMessage(MESSAGES.missingTitle)],
+        title: formatMessage(MESSAGES.errorTitle),
+        lines: [formatMessage(MESSAGES.missingTitle)],
       });
       return;
     }
@@ -657,8 +774,8 @@ export function App(): React.JSX.Element {
         await new Promise((resolve) => setTimeout(resolve, 600));
         setStatus({
           tone: "positive",
-          title: intl.formatMessage(MESSAGES.successTitle),
-          lines: [intl.formatMessage(MESSAGES.demoPublishOk)],
+          title: formatMessage(MESSAGES.successTitle),
+          lines: [formatMessage(MESSAGES.demoPublishOk)],
         });
         return;
       }
@@ -679,7 +796,7 @@ export function App(): React.JSX.Element {
     } catch (err) {
       setStatus({
         tone: "critical",
-        title: intl.formatMessage(MESSAGES.errorTitle),
+        title: formatMessage(MESSAGES.errorTitle),
         lines: [err instanceof Error ? err.message : String(err)],
       });
     } finally {
@@ -691,8 +808,8 @@ export function App(): React.JSX.Element {
     if (!selectedStreamId) {
       setStatus({
         tone: "warn",
-        title: intl.formatMessage(MESSAGES.errorTitle),
-        lines: [intl.formatMessage(MESSAGES.missingStream)],
+        title: formatMessage(MESSAGES.errorTitle),
+        lines: [formatMessage(MESSAGES.missingStream)],
       });
       return;
     }
@@ -703,8 +820,8 @@ export function App(): React.JSX.Element {
         await new Promise((resolve) => setTimeout(resolve, 400));
         setStatus({
           tone: "positive",
-          title: intl.formatMessage(MESSAGES.successTitle),
-          lines: [intl.formatMessage(MESSAGES.demoPublishOk)],
+          title: formatMessage(MESSAGES.successTitle),
+          lines: [formatMessage(MESSAGES.demoPublishOk)],
         });
         return;
       }
@@ -717,7 +834,7 @@ export function App(): React.JSX.Element {
     } catch (err) {
       setStatus({
         tone: "critical",
-        title: intl.formatMessage(MESSAGES.errorTitle),
+        title: formatMessage(MESSAGES.errorTitle),
         lines: [err instanceof Error ? err.message : String(err)],
       });
     } finally {
@@ -730,13 +847,17 @@ export function App(): React.JSX.Element {
       void readDesignTitle().then((fresh) => {
         if (fresh) {
           titleEditedByUser.current = false;
+          usedDemoFallbackTitleRef.current = false;
           applyDetectedTitle(fresh, services, streams, true);
           applyDynamicTitleSync(fresh, services, streams);
         }
       });
       return;
     }
-    const forceTitlePrefill = !designTitle.trim();
+    const forceTitlePrefill =
+      !designTitleRef.current.trim() ||
+      !titleEditedByUser.current ||
+      usedDemoFallbackTitleRef.current;
     if (forceTitlePrefill) {
       titleEditedByUser.current = false;
     }
@@ -748,8 +869,8 @@ export function App(): React.JSX.Element {
     if (!trimmedUrl || !/^https?:\/\//i.test(trimmedUrl)) {
       setStatus({
         tone: "warn",
-        title: intl.formatMessage(MESSAGES.errorTitle),
-        lines: [intl.formatMessage(MESSAGES.backendUrlRequired)],
+        title: formatMessage(MESSAGES.errorTitle),
+        lines: [formatMessage(MESSAGES.backendUrlRequired)],
       });
       return;
     }
@@ -760,7 +881,9 @@ export function App(): React.JSX.Element {
     });
     setSettings(next);
     setDraftBackendUrl(next.backendBaseUrl);
-    await loadData(next);
+    await loadData(next, {
+      forceTitlePrefill: !titleEditedByUser.current || usedDemoFallbackTitleRef.current,
+    });
   };
 
   const handleDisconnectReset = () => {
@@ -781,10 +904,17 @@ export function App(): React.JSX.Element {
     setDynamicAutoFilled({});
     setDynamicAutoMatched({});
     dynamicEditedFields.current = new Set();
+    titleEditedByUser.current = false;
+    usedDemoFallbackTitleRef.current = false;
+    const restoredTitle = detectedDesignTitleRef.current;
+    designTitleRef.current = restoredTitle;
+    lastSyncedDesignTitleRef.current = restoredTitle;
+    setDesignTitle(restoredTitle);
+    setTitleAutoFilled(Boolean(restoredTitle));
     setStatus({
       tone: "info",
-      title: intl.formatMessage(MESSAGES.connectTitle),
-      lines: [intl.formatMessage(MESSAGES.disconnectedMsg)],
+      title: formatMessage(MESSAGES.connectTitle),
+      lines: [formatMessage(MESSAGES.disconnectedMsg)],
     });
     setView("connect");
   };
@@ -806,18 +936,18 @@ export function App(): React.JSX.Element {
 
   const serviceOptions = useMemo(
     () => [
-      { value: "", label: intl.formatMessage(MESSAGES.serviceAutoOption) },
+      { value: "", label: formatMessage(MESSAGES.serviceAutoOption) },
       ...services.map((s) => ({ value: s.id, label: s.label })),
     ],
-    [intl, services],
+    [formatMessage, services],
   );
 
   const streamOptions = useMemo(
     () => [
-      { value: "", label: intl.formatMessage(MESSAGES.streamNoneOption) },
+      { value: "", label: formatMessage(MESSAGES.streamNoneOption) },
       ...streams.map((st) => ({ value: st.id, label: st.title })),
     ],
-    [intl, streams],
+    [formatMessage, streams],
   );
 
   const isBusy = busyAction !== null || busyDynamicActionId !== null;
@@ -827,8 +957,8 @@ export function App(): React.JSX.Element {
       : APP_BRAND_NAME;
   const headerSubtitle =
     view === "publish" && uiSchema?.subtitle
-      ? resolveLocalizedText(uiSchema.subtitle, locale) || intl.formatMessage(MESSAGES.appSubtitle)
-      : intl.formatMessage(MESSAGES.appSubtitle);
+      ? resolveLocalizedText(uiSchema.subtitle, locale) || formatMessage(MESSAGES.appSubtitle)
+      : formatMessage(MESSAGES.appSubtitle);
 
   return (
     <AppUiProvider>
@@ -848,7 +978,7 @@ export function App(): React.JSX.Element {
                     variant="tertiary"
                     size="small"
                     icon={RedoIcon}
-                    ariaLabel={intl.formatMessage(MESSAGES.refresh)}
+                    ariaLabel={formatMessage(MESSAGES.refresh)}
                     disabled={loading || isBusy}
                     onClick={handleRefresh}
                   />
@@ -858,7 +988,7 @@ export function App(): React.JSX.Element {
                     variant="tertiary"
                     size="small"
                     icon={CogIcon}
-                    ariaLabel={intl.formatMessage(MESSAGES.settings)}
+                    ariaLabel={formatMessage(MESSAGES.settings)}
                     onClick={() => {
                       setDraftBackendUrl(settings.backendBaseUrl);
                       setDraftTeamCode(settings.teamCode);
@@ -873,7 +1003,7 @@ export function App(): React.JSX.Element {
                   variant="tertiary"
                   size="small"
                   icon={ArrowLeftIcon}
-                  ariaLabel={intl.formatMessage(MESSAGES.back)}
+                  ariaLabel={formatMessage(MESSAGES.back)}
                   onClick={() => setView("publish")}
                 />
               </Column>
@@ -885,18 +1015,18 @@ export function App(): React.JSX.Element {
               <Rows spacing="1u" align="center">
                 <LoadingIndicator size="medium" />
                 <Text size="small" tone="secondary">
-                  {intl.formatMessage(MESSAGES.loading)}
+                  {formatMessage(MESSAGES.loading)}
                 </Text>
               </Rows>
             </Box>
           ) : view === "connect" ? (
             <Rows spacing="1.5u">
               <Text size="small" tone="secondary">
-                {intl.formatMessage(MESSAGES.connectBody)}
+                {formatMessage(MESSAGES.connectBody)}
               </Text>
 
               <FormField
-                label={intl.formatMessage(MESSAGES.backendUrlLabel)}
+                label={formatMessage(MESSAGES.backendUrlLabel)}
                 control={(props) => (
                   <TextInput
                     id={props.id}
@@ -910,35 +1040,35 @@ export function App(): React.JSX.Element {
               />
 
               <FormField
-                label={intl.formatMessage(MESSAGES.teamCodeLabel)}
+                label={formatMessage(MESSAGES.teamCodeLabel)}
                 control={(props) => (
                   <TextInput
                     id={props.id}
                     error={props.error}
                     value={draftTeamCode}
-                    placeholder={intl.formatMessage(MESSAGES.teamCodePlaceholder)}
+                    placeholder={formatMessage(MESSAGES.teamCodePlaceholder)}
                     onChange={setDraftTeamCode}
                   />
                 )}
               />
 
               <Button variant="primary" stretch onClick={() => void handleSaveSettings()}>
-                {intl.formatMessage(MESSAGES.connectBtn)}
+                {formatMessage(MESSAGES.connectBtn)}
               </Button>
 
-              <Button variant="secondary" stretch onClick={enterDemoMode}>
-                {intl.formatMessage(MESSAGES.tryDemo)}
+              <Button variant="secondary" stretch onClick={() => void enterDemoMode()}>
+                {formatMessage(MESSAGES.tryDemo)}
               </Button>
 
               <Accordion>
-                <AccordionItem title={intl.formatMessage(MESSAGES.teamSetupToggle)}>
+                <AccordionItem title={formatMessage(MESSAGES.teamSetupToggle)}>
                   <Rows spacing="1u">
                     <Text size="xsmall" tone="secondary">
-                      {intl.formatMessage(MESSAGES.teamSetupBody)}
+                      {formatMessage(MESSAGES.teamSetupBody)}
                     </Text>
                     {brandId && (
                       <FormField
-                        label={intl.formatMessage(MESSAGES.brandIdLabel)}
+                        label={formatMessage(MESSAGES.brandIdLabel)}
                         control={(props) => (
                           <Columns spacing="0.5u" alignY="center">
                             <Column width="fluid">
@@ -956,7 +1086,7 @@ export function App(): React.JSX.Element {
                                 icon={CopyIcon}
                                 onClick={() => void handleCopyBrandId()}
                               >
-                                {intl.formatMessage(copiedBrand ? MESSAGES.copied : MESSAGES.copy)}
+                                {formatMessage(copiedBrand ? MESSAGES.copied : MESSAGES.copy)}
                               </Button>
                             </Column>
                           </Columns>
@@ -965,7 +1095,7 @@ export function App(): React.JSX.Element {
                     )}
                     {userId && (
                       <Text size="xsmall" tone="tertiary">
-                        {intl.formatMessage(MESSAGES.userIdLabel, { userId })}
+                        {formatMessage(MESSAGES.userIdLabel, { userId })}
                       </Text>
                     )}
                   </Rows>
@@ -975,7 +1105,7 @@ export function App(): React.JSX.Element {
           ) : view === "settings" ? (
             <Rows spacing="1.5u">
               <FormField
-                label={intl.formatMessage(MESSAGES.backendUrlLabel)}
+                label={formatMessage(MESSAGES.backendUrlLabel)}
                 control={(props) => (
                   <TextInput
                     id={props.id}
@@ -989,35 +1119,35 @@ export function App(): React.JSX.Element {
               />
 
               <FormField
-                label={intl.formatMessage(MESSAGES.teamCodeLabel)}
+                label={formatMessage(MESSAGES.teamCodeLabel)}
                 control={(props) => (
                   <TextInput
                     id={props.id}
                     error={props.error}
                     value={draftTeamCode}
-                    placeholder={intl.formatMessage(MESSAGES.teamCodePlaceholder)}
+                    placeholder={formatMessage(MESSAGES.teamCodePlaceholder)}
                     onChange={setDraftTeamCode}
                   />
                 )}
               />
 
               <Button variant="primary" stretch onClick={() => void handleSaveSettings()}>
-                {intl.formatMessage(MESSAGES.saveReconnect)}
+                {formatMessage(MESSAGES.saveReconnect)}
               </Button>
 
               <Button variant="secondary" stretch onClick={handleDisconnectReset}>
-                {intl.formatMessage(MESSAGES.disconnectReset)}
+                {formatMessage(MESSAGES.disconnectReset)}
               </Button>
 
               <Accordion>
-                <AccordionItem title={intl.formatMessage(MESSAGES.teamSetupToggle)}>
+                <AccordionItem title={formatMessage(MESSAGES.teamSetupToggle)}>
                   <Rows spacing="1u">
                     <Text size="xsmall" tone="secondary">
-                      {intl.formatMessage(MESSAGES.teamSetupBody)}
+                      {formatMessage(MESSAGES.teamSetupBody)}
                     </Text>
                     {brandId && (
                       <FormField
-                        label={intl.formatMessage(MESSAGES.brandIdLabel)}
+                        label={formatMessage(MESSAGES.brandIdLabel)}
                         control={(props) => (
                           <Columns spacing="0.5u" alignY="center">
                             <Column width="fluid">
@@ -1035,7 +1165,7 @@ export function App(): React.JSX.Element {
                                 icon={CopyIcon}
                                 onClick={() => void handleCopyBrandId()}
                               >
-                                {intl.formatMessage(copiedBrand ? MESSAGES.copied : MESSAGES.copy)}
+                                {formatMessage(copiedBrand ? MESSAGES.copied : MESSAGES.copy)}
                               </Button>
                             </Column>
                           </Columns>
@@ -1044,7 +1174,7 @@ export function App(): React.JSX.Element {
                     )}
                     {userId && (
                       <Text size="xsmall" tone="tertiary">
-                        {intl.formatMessage(MESSAGES.userIdLabel, { userId })}
+                        {formatMessage(MESSAGES.userIdLabel, { userId })}
                       </Text>
                     )}
                   </Rows>
@@ -1055,11 +1185,11 @@ export function App(): React.JSX.Element {
             <Rows spacing="1.5u">
               {demoMode && (
                 <>
-                  <Alert tone="info" title={intl.formatMessage(MESSAGES.demoBannerTitle)}>
-                    {intl.formatMessage(MESSAGES.demoBannerBody)}
+                  <Alert tone="info" title={formatMessage(MESSAGES.demoBannerTitle)}>
+                    {formatMessage(MESSAGES.demoBannerBody)}
                   </Alert>
                   <FormField
-                    label={intl.formatMessage(MESSAGES.demoPresetLabel)}
+                    label={formatMessage(MESSAGES.demoPresetLabel)}
                     control={(props) => (
                       <SegmentedControl
                         id={props.id}
@@ -1067,11 +1197,11 @@ export function App(): React.JSX.Element {
                         options={[
                           {
                             value: "service",
-                            label: intl.formatMessage(MESSAGES.demoPresetService),
+                            label: formatMessage(MESSAGES.demoPresetService),
                           },
                           {
                             value: "media",
-                            label: intl.formatMessage(MESSAGES.demoPresetMedia),
+                            label: formatMessage(MESSAGES.demoPresetMedia),
                           },
                         ]}
                         onChange={(val) => handleSwitchDemoPreset(val as DemoPreset)}
@@ -1090,6 +1220,7 @@ export function App(): React.JSX.Element {
                   values={dynamicValues}
                   autoFilledFields={dynamicAutoFilled}
                   autoMatchedFields={dynamicAutoMatched}
+                  detectedDesignTitle={detectedDesignTitle}
                   busyActionId={busyDynamicActionId}
                   onChangeField={handleDynamicFieldChange}
                   onTriggerAction={(action) => void handleDynamicAction(action)}
@@ -1097,170 +1228,186 @@ export function App(): React.JSX.Element {
               ) : (
                 <>
                   <FormField
-                    label={intl.formatMessage(MESSAGES.designTitleLabel)}
-                description={
-                  titleAutoFilled ? intl.formatMessage(MESSAGES.titlePrefilled) : undefined
-                }
-                control={(props) => (
-                  <TextInput
-                    id={props.id}
-                    error={props.error}
-                    value={designTitle}
-                    placeholder={intl.formatMessage(MESSAGES.designTitlePlaceholder)}
-                    onChange={(val) => {
-                      titleEditedByUser.current = true;
-                      setTitleAutoFilled(false);
-                      setDesignTitle(val);
-                      syncAutoMatches(val, services, streams);
-                    }}
-                  />
-                )}
-              />
-
-              <FormField
-                label={intl.formatMessage(MESSAGES.serviceLabel)}
-                description={
-                  serviceAutoMatched ? intl.formatMessage(MESSAGES.autoMatched) : undefined
-                }
-                control={(props) => (
-                  <Select
-                    id={props.id}
-                    error={props.error}
-                    stretch
-                    options={serviceOptions}
-                    value={selectedServiceId}
-                    onChange={(val) => {
-                      setSelectedServiceId(val);
-                      setServiceAutoMatched(false);
-                    }}
-                  />
-                )}
-              />
-
-              <FormField
-                label={intl.formatMessage(MESSAGES.streamLabel)}
-                description={
-                  streamAutoMatched ? intl.formatMessage(MESSAGES.autoMatched) : undefined
-                }
-                control={(props) => (
-                  <Select
-                    id={props.id}
-                    error={props.error}
-                    stretch
-                    options={streamOptions}
-                    value={selectedStreamId}
-                    onChange={(val) => {
-                      setSelectedStreamId(val);
-                      setStreamAutoMatched(false);
-                    }}
-                  />
-                )}
-              />
-
-              <Columns spacing="1u" alignY="end">
-                <Column width="1/2">
-                  <FormField
-                    label={intl.formatMessage(MESSAGES.autoAdvanceLabel)}
+                    label={formatMessage(MESSAGES.designTitleLabel)}
+                    description={
+                      titleAutoFilled
+                        ? formatMessage(MESSAGES.titlePrefilled)
+                        : !designTitle.trim() && detectedDesignTitle
+                          ? formatMessage(MESSAGES.titleUsesDesignDefault, {
+                              title: detectedDesignTitle,
+                            })
+                          : undefined
+                    }
                     control={(props) => (
-                      <NumberInput
+                      <TextInput
                         id={props.id}
                         error={props.error}
-                        min={0}
-                        max={120}
-                        step={1}
-                        value={settings.autoAdvanceSeconds}
+                        value={designTitle}
+                        placeholder={
+                          detectedDesignTitle || formatMessage(MESSAGES.designTitlePlaceholder)
+                        }
                         onChange={(val) => {
-                          if (typeof val === "number" && Number.isFinite(val)) {
-                            updateSettings({
-                              autoAdvanceSeconds: Math.max(0, Math.min(120, Math.round(val))),
-                            });
+                          const trimmed = val.trim();
+                          if (trimmed && trimmed === detectedDesignTitleRef.current) {
+                            titleEditedByUser.current = false;
+                            setTitleAutoFilled(true);
+                          } else {
+                            titleEditedByUser.current = true;
+                            setTitleAutoFilled(false);
                           }
+                          usedDemoFallbackTitleRef.current = false;
+                          designTitleRef.current = val;
+                          setDesignTitle(val);
+                          syncAutoMatches(trimmed || detectedDesignTitleRef.current, services, streams);
                         }}
                       />
                     )}
                   />
-                </Column>
-                <Column width="1/2">
+
                   <FormField
-                    label={intl.formatMessage(MESSAGES.thumbnailPageLabel)}
+                    label={formatMessage(MESSAGES.serviceLabel)}
+                    description={
+                      serviceAutoMatched ? formatMessage(MESSAGES.autoMatched) : undefined
+                    }
                     control={(props) => (
-                      <NumberInput
+                      <Select
                         id={props.id}
                         error={props.error}
-                        min={1}
-                        max={50}
-                        step={1}
-                        value={thumbnailPage}
+                        stretch
+                        options={serviceOptions}
+                        value={selectedServiceId}
                         onChange={(val) => {
-                          if (typeof val === "number" && Number.isFinite(val)) {
-                            setThumbnailPage(Math.max(1, Math.min(50, Math.round(val))));
-                          }
+                          setSelectedServiceId(val);
+                          setServiceAutoMatched(false);
                         }}
                       />
                     )}
                   />
-                </Column>
-              </Columns>
 
-              <Checkbox
-                label={intl.formatMessage(MESSAGES.autoAdvanceLoopLabel)}
-                checked={settings.autoAdvanceLoop}
-                onChange={(_, checked) => updateSettings({ autoAdvanceLoop: checked })}
-              />
-              <Checkbox
-                label={intl.formatMessage(MESSAGES.applyCuelistLabel)}
-                checked={settings.applyToCuelist}
-                onChange={(_, checked) => updateSettings({ applyToCuelist: checked })}
-              />
-              <Checkbox
-                label={intl.formatMessage(MESSAGES.clearSongBgLabel)}
-                checked={settings.setSongBackground}
-                onChange={(_, checked) => updateSettings({ setSongBackground: checked })}
-              />
-              <Checkbox
-                label={intl.formatMessage(MESSAGES.overwriteLabel)}
-                checked={settings.overwrite}
-                onChange={(_, checked) => updateSettings({ overwrite: checked })}
-              />
+                  <FormField
+                    label={formatMessage(MESSAGES.streamLabel)}
+                    description={
+                      streamAutoMatched ? formatMessage(MESSAGES.autoMatched) : undefined
+                    }
+                    control={(props) => (
+                      <Select
+                        id={props.id}
+                        error={props.error}
+                        stretch
+                        options={streamOptions}
+                        value={selectedStreamId}
+                        onChange={(val) => {
+                          setSelectedStreamId(val);
+                          setStreamAutoMatched(false);
+                        }}
+                      />
+                    )}
+                  />
 
-              <Button
-                variant="primary"
-                stretch
-                loading={busyAction === "all"}
-                disabled={isBusy}
-                onClick={() => void handlePublish("all")}
-              >
-                {busyAction === "all"
-                  ? intl.formatMessage(MESSAGES.publishing)
-                  : intl.formatMessage(MESSAGES.publishAll)}
-              </Button>
+                  <Columns spacing="1u" alignY="end">
+                    <Column width="1/2">
+                      <FormField
+                        label={formatMessage(MESSAGES.autoAdvanceLabel)}
+                        control={(props) => (
+                          <NumberInput
+                            id={props.id}
+                            error={props.error}
+                            min={0}
+                            max={120}
+                            step={1}
+                            value={settings.autoAdvanceSeconds}
+                            onChange={(val) => {
+                              if (typeof val === "number" && Number.isFinite(val)) {
+                                updateSettings({
+                                  autoAdvanceSeconds: Math.max(0, Math.min(120, Math.round(val))),
+                                });
+                              }
+                            }}
+                          />
+                        )}
+                      />
+                    </Column>
+                    <Column width="1/2">
+                      <FormField
+                        label={formatMessage(MESSAGES.thumbnailPageLabel)}
+                        control={(props) => (
+                          <NumberInput
+                            id={props.id}
+                            error={props.error}
+                            min={1}
+                            max={50}
+                            step={1}
+                            value={thumbnailPage}
+                            onChange={(val) => {
+                              if (typeof val === "number" && Number.isFinite(val)) {
+                                setThumbnailPage(Math.max(1, Math.min(50, Math.round(val))));
+                              }
+                            }}
+                          />
+                        )}
+                      />
+                    </Column>
+                  </Columns>
 
-              <Columns spacing="1u">
-                <Column width="1/2">
+                  <Checkbox
+                    label={formatMessage(MESSAGES.autoAdvanceLoopLabel)}
+                    checked={settings.autoAdvanceLoop}
+                    onChange={(_, checked) => updateSettings({ autoAdvanceLoop: checked })}
+                  />
+                  <Checkbox
+                    label={formatMessage(MESSAGES.applyCuelistLabel)}
+                    checked={settings.applyToCuelist}
+                    onChange={(_, checked) => updateSettings({ applyToCuelist: checked })}
+                  />
+                  <Checkbox
+                    label={formatMessage(MESSAGES.clearSongBgLabel)}
+                    checked={settings.setSongBackground}
+                    onChange={(_, checked) => updateSettings({ setSongBackground: checked })}
+                  />
+                  <Checkbox
+                    label={formatMessage(MESSAGES.overwriteLabel)}
+                    checked={settings.overwrite}
+                    onChange={(_, checked) => updateSettings({ overwrite: checked })}
+                  />
+
                   <Button
-                    variant="secondary"
-                    size="small"
+                    variant="primary"
                     stretch
-                    loading={busyAction === "wt"}
+                    loading={busyAction === "all"}
                     disabled={isBusy}
-                    onClick={() => void handlePublish("wt")}
+                    onClick={() => void handlePublish("all")}
                   >
-                    {intl.formatMessage(MESSAGES.publishWtOnly)}
+                    {busyAction === "all"
+                      ? formatMessage(MESSAGES.publishing)
+                      : formatMessage(MESSAGES.publishAll)}
                   </Button>
-                </Column>
-                <Column width="1/2">
-                  <Button
-                    variant="secondary"
-                    size="small"
-                    stretch
-                    loading={busyAction === "thumb"}
-                    disabled={!selectedStreamId || isBusy}
-                    onClick={() => void handleThumbOnly()}
-                  >
-                    {intl.formatMessage(MESSAGES.publishThumbOnly)}
-                  </Button>
-                </Column>
-              </Columns>
+
+                  <Columns spacing="1u">
+                    <Column width="1/2">
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        stretch
+                        loading={busyAction === "wt"}
+                        disabled={isBusy}
+                        onClick={() => void handlePublish("wt")}
+                      >
+                        {formatMessage(MESSAGES.publishWtOnly)}
+                      </Button>
+                    </Column>
+                    <Column width="1/2">
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        stretch
+                        loading={busyAction === "thumb"}
+                        disabled={!selectedStreamId || isBusy}
+                        onClick={() => void handleThumbOnly()}
+                      >
+                        {formatMessage(MESSAGES.publishThumbOnly)}
+                      </Button>
+                    </Column>
+                  </Columns>
                 </>
               )}
             </Rows>
@@ -1280,7 +1427,7 @@ export function App(): React.JSX.Element {
                     requestOpenExternalUrl={() => openExternal(status.openUrl!)}
                   >
                     <Text size="xsmall">
-                      {status.openUrlLabel || intl.formatMessage(MESSAGES.openLink)}
+                      {status.openUrlLabel || formatMessage(MESSAGES.openLink)}
                     </Text>
                   </Link>
                 )}
@@ -1295,7 +1442,7 @@ export function App(): React.JSX.Element {
                   href={__SETUP_GUIDE_URL__}
                   requestOpenExternalUrl={() => openExternal(__SETUP_GUIDE_URL__)}
                 >
-                  <Text size="xsmall">{intl.formatMessage(MESSAGES.setupGuide)}</Text>
+                  <Text size="xsmall">{formatMessage(MESSAGES.setupGuide)}</Text>
                 </Link>
               </Column>
               <Column width="content">
@@ -1303,7 +1450,7 @@ export function App(): React.JSX.Element {
                   href={__PRIVACY_URL__}
                   requestOpenExternalUrl={() => openExternal(__PRIVACY_URL__)}
                 >
-                  <Text size="xsmall">{intl.formatMessage(MESSAGES.privacyPolicy)}</Text>
+                  <Text size="xsmall">{formatMessage(MESSAGES.privacyPolicy)}</Text>
                 </Link>
               </Column>
               <Column width="content">
@@ -1311,7 +1458,7 @@ export function App(): React.JSX.Element {
                   href={__TERMS_URL__}
                   requestOpenExternalUrl={() => openExternal(__TERMS_URL__)}
                 >
-                  <Text size="xsmall">{intl.formatMessage(MESSAGES.termsOfUse)}</Text>
+                  <Text size="xsmall">{formatMessage(MESSAGES.termsOfUse)}</Text>
                 </Link>
               </Column>
             </Columns>
